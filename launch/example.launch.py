@@ -9,11 +9,16 @@ Runs three nodes:
 * ``static_transform_publisher`` ``earth`` -> ``base_link`` (identity). It
   stands in for navigation: on a vehicle, the navigation stack publishes this
   transform from GNSS/INS and the static one must not run.
-* the ``garmin_sidescan`` driver with its default ``frame_id``
-  (``garmin_sidescan``) and its safe defaults: transmit stays OFF at startup.
+* the ``garmin_sidescan`` driver with ``frame_id`` = ``<prefix><name>``
+  (``garmin_sidescan`` by default) and its safe defaults: transmit stays OFF
+  at startup.
+
+The ``prefix`` and ``name`` arguments reach all three: the xacro's links,
+the static transform's ``base_link`` and the driver's ``frame_id``.
 
 With no GCV on the network the driver still starts and the frames still
-resolve; it just publishes no imagery.
+resolve; it publishes no imagery and, unable to confirm the sonar is off,
+reports transmitting (see the README's quick start).
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -31,6 +36,12 @@ def generate_launch_description() -> LaunchDescription:
         'iface_ip', default_value='',
         description='Local NIC IP to join the imagery multicast on '
                     '(set on multi-homed hosts)')
+    prefix_arg = DeclareLaunchArgument(
+        'prefix', default_value='',
+        description='Frame prefix for every link and the driver frame_id, e.g. boat1/')
+    name_arg = DeclareLaunchArgument(
+        'name', default_value='garmin_sidescan',
+        description='Sensor name: the mount link and the driver frame_id')
     grazing_arg = DeclareLaunchArgument(
         'grazing_deg', default_value='35.0',
         description='Side-beam depression below horizontal (deg)')
@@ -41,12 +52,19 @@ def generate_launch_description() -> LaunchDescription:
             PathJoinSubstitution([
                 FindPackageShare('garmin_sidescan'), 'urdf', 'example.urdf.xacro']),
             ' grazing_deg:=', LaunchConfiguration('grazing_deg'),
+            ' name:=', LaunchConfiguration('name'),
+            ' prefix:=', LaunchConfiguration('prefix'),
         ]),
         value_type=str)
+    base_link = [LaunchConfiguration('prefix'), 'base_link']
+    frame_id = ParameterValue(
+        [LaunchConfiguration('prefix'), LaunchConfiguration('name')], value_type=str)
 
     return LaunchDescription([
         gcv_ip_arg,
         iface_ip_arg,
+        prefix_arg,
+        name_arg,
         grazing_arg,
         Node(
             package='robot_state_publisher',
@@ -61,7 +79,7 @@ def generate_launch_description() -> LaunchDescription:
             executable='static_transform_publisher',
             name='earth_to_base_link',
             output='screen',
-            arguments=['--frame-id', 'earth', '--child-frame-id', 'base_link'],
+            arguments=['--frame-id', 'earth', '--child-frame-id', base_link],
         ),
         Node(
             package='garmin_sidescan',
@@ -71,7 +89,7 @@ def generate_launch_description() -> LaunchDescription:
             parameters=[{
                 'gcv_ip': LaunchConfiguration('gcv_ip'),
                 'iface_ip': LaunchConfiguration('iface_ip'),
-                'frame_id': 'garmin_sidescan',
+                'frame_id': frame_id,
             }],
         ),
     ])

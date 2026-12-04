@@ -53,8 +53,10 @@ ros2 launch garmin_sidescan example.launch.py \
 default `frame_id` (`garmin_sidescan`), `robot_state_publisher` on
 [`urdf/example.urdf.xacro`](urdf/example.urdf.xacro) (a bare `base_link` with
 the sensor frames 0.5 m forward and 0.3 m down), and a static identity
-`earth` → `base_link` that stands in for navigation. Transmit stays **off**
-until you turn it on:
+`earth` → `base_link` that stands in for navigation. Its `prefix` and `name`
+arguments (default empty and `garmin_sidescan`) set the frame prefix and sensor
+name for the xacro, the static transform and the driver's `frame_id` together,
+e.g. `prefix:=boat1/`. Transmit stays **off** until you turn it on:
 
 ```bash
 # transmit on (transducer in the water; see Transmit safety)
