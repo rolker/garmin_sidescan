@@ -20,6 +20,8 @@
   <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <!-- urdf/*.xacro: the sensor frame macro and the example robot -->
+  <exec_depend>xacro</exec_depend>
   <!-- tools/sidescan_waterfall.py (offline QA image; not needed by the node) -->
   <exec_depend>rosbag2_py</exec_depend>
   <exec_depend>python3-numpy</exec_depend>

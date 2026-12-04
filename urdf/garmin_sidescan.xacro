@@ -1,0 +1,119 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Garmin GCV sidescan sonar: TF frames only (no visual or collision).
+
+       Include this file and call the macro under your vehicle's base link:
+
+         <xacro:include filename="$(find garmin_sidescan)/urdf/garmin_sidescan.xacro"/>
+         <xacro:garmin_sidescan parent="base_link" x="0.5" y="0" z="-0.3"/>
+
+       The driver stamps each channel with its own frame_id, built from its
+       frame_id parameter (default garmin_sidescan) plus a suffix:
+       <frame_id>_port, _starboard and _down for the imagery, and
+       <frame_id>_nadir for the nadir_depth Range. This macro creates those
+       frames as ${prefix}${name}_<suffix>, so set name and prefix to match
+       the driver's frame_id (for example prefix="boat1/" with
+       frame_id:=boat1/garmin_sidescan). Mounting and per-beam orientation
+       live here in TF, never in the driver parameters.
+
+       Parameters:
+         parent       full name of the parent link (the prefix is NOT added)
+         name         sensor name; default garmin_sidescan, the driver's
+                      default frame_id
+         prefix       prepended to every link and joint name (default empty)
+         x, y, z      mount position in the parent frame (m)
+         grazing_deg  side-beam depression below horizontal (deg)
+
+       Mount frame ${prefix}${name}: aligned with the parent (X forward,
+       Y port, Z up). Override the joint origin if the transducer is mounted
+       rotated.
+
+       Per-channel range axis is the frame's local +Z (rviz_sonar_image places
+       a fixed beam's samples along +Z when rx/tx steering = 0):
+         _down       +Z points down
+         _port       +Z tilted down by grazing_deg toward port    (+X stays forward)
+         _starboard  +Z tilted down by grazing_deg toward starboard (+X stays forward)
+       The nadir_depth Range is along +X (sensor_msgs/Range convention):
+         _nadir      +X points down
+
+       Grazing tilt: the _port/_starboard boresights are rolled about the mount
+       X axis so they fire grazing_deg below horizontal (a depression angle),
+       while +X stays forward. marine_sidescan_mosaic
+       (rolker/unh_marine_autonomy#200) takes heading from +Z and consumes
+       exactly this tilted boresight.
+
+       Default grazing_deg = 35 (boresight depression below horizontal),
+       MEASURED from field sonar bags of a GCV-20 (Lake Massabesic and coastal
+       survey runs, 2026-06-21): the bottom-return angular profile
+       I(phi) = asin(nadir_depth / slant_range) peaks near 38 deg, and the
+       near-nadir backscatter steep-bias puts the true boresight a few degrees
+       shallower (~35). A roll-day regression (per-ping steep-edge vs vessel
+       roll, opposite-sign +/-1 slopes per channel) validated the geometry.
+       This matches the recreational side-imaging norm of ~20-40 deg, nominal
+       ~30 (Garmin/Humminbird/Navico patents: US7652952B2, US11137495B2);
+       survey towfish run ~10.
+
+       This is NOT the 90 - fan/2 = 62.5 "half-fan off nadir" that once shipped
+       (rolker/unh_echoboats_project11#303): that was a tiling heuristic, ~27 deg
+       too steep, and not how a side-imaging sonar is aimed. The 55-deg fan
+       (published by the driver, rolker/marine_tools#62) could not be cleanly
+       cross-checked (the shallow -3 dB edge falls outside the range window in
+       shallow water; a 50-60 m range pass over 10-15 m water would resolve
+       it). Override grazing_deg for your own calibration. See
+       rolker/unh_echoboats_project11#305 and rolker/unh_marine_autonomy#185.
+
+       test/test_xacro.py renders urdf/example.urdf.xacro and checks the frame
+       names and the port boresight (+Z maps to ~[0, 0.819, -0.574] in the
+       mount frame for 35 deg; +X stays [1, 0, 0]). -->
+  <xacro:macro name="garmin_sidescan"
+               params="parent name:=garmin_sidescan prefix:='' x:=0 y:=0 z:=0 grazing_deg:=35.0">
+
+    <!-- Mount frame, aligned with the parent (X fwd, Y port, Z up). -->
+    <link name="${prefix}${name}"/>
+    <joint name="${prefix}${name}_mount" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${prefix}${name}"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Down-look (water-column) beam: +Z down. -->
+    <link name="${prefix}${name}_down"/>
+    <joint name="${prefix}${name}_to_down" type="fixed">
+      <parent link="${prefix}${name}"/>
+      <child link="${prefix}${name}_down"/>
+      <origin xyz="0 0 0" rpy="${pi} 0 0"/>
+    </joint>
+
+    <!-- Port side-scan beam: +Z tilted grazing_deg below horizontal toward port.
+         Roll about mount X by -(pi/2 + grazing_rad); +Z -> [0, cos g, -sin g]
+         in the mount frame (port and down), +X stays forward. -->
+    <link name="${prefix}${name}_port"/>
+    <joint name="${prefix}${name}_to_port" type="fixed">
+      <parent link="${prefix}${name}"/>
+      <child link="${prefix}${name}_port"/>
+      <origin xyz="0 0 0" rpy="${-pi/2 - grazing_deg * pi / 180} 0 0"/>
+    </joint>
+
+    <!-- Starboard side-scan beam: +Z tilted grazing_deg below horizontal toward
+         starboard. Roll about mount X by +(pi/2 + grazing_rad); +Z ->
+         [0, -cos g, -sin g] in the mount frame (stbd and down), +X stays forward. -->
+    <link name="${prefix}${name}_starboard"/>
+    <joint name="${prefix}${name}_to_starboard" type="fixed">
+      <parent link="${prefix}${name}"/>
+      <child link="${prefix}${name}_starboard"/>
+      <origin xyz="0 0 0" rpy="${pi/2 + grazing_deg * pi / 180} 0 0"/>
+    </joint>
+
+    <!-- Nadir depth: the driver publishes nadir_depth (sensor_msgs/Range) on
+         <frame_id>_nadir, whose beam axis is +X. Pitch +90 deg about Y turns
+         +X straight down. -->
+    <link name="${prefix}${name}_nadir"/>
+    <joint name="${prefix}${name}_to_nadir" type="fixed">
+      <parent link="${prefix}${name}"/>
+      <child link="${prefix}${name}_nadir"/>
+      <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+    </joint>
+
+  </xacro:macro>
+</robot>
