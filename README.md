@@ -1,21 +1,79 @@
 # garmin_sidescan
 
-ROS 2 driver for the Garmin GCV-10 / GCV-20 sidescan sonar (Marine Network).
-Decodes the imagery multicast into `marine_acoustic_msgs/RawSonarImage` and owns
-transmit/range control over the GCV TCP command port. (The GCV stops pinging on
-its own when out of the water, so no external sound-speed interlock is needed.)
+ROS 2 driver for the Garmin GCV-10 / GCV-20 sidescan sonar (Garmin Marine
+Network). It decodes the imagery multicast into
+`marine_acoustic_msgs/RawSonarImage` and owns transmit and range control over
+the GCV TCP command port. A Garmin chartplotter is still needed to power up
+and wake the Marine Network; once it has, **this node performs all sonar
+control.**
 
-The chartplotter is required only to power up / wake the Marine Network; it is
-otherwise inaccessible, so **this node performs all sonar control.**
+The repository holds the driver, the sensor frame description
+(`urdf/garmin_sidescan.xacro`), an example launch that runs without a vehicle
+stack, the protocol reference ([`docs/gcv_protocol.md`](docs/gcv_protocol.md))
+and the capture and proxy tools under [`tools/`](tools/README.md). The core GCV
+protocol was reverse-engineered by **Dan Tauriello**; see
+[Protocol provenance and attribution](#protocol-provenance-and-attribution).
 
-The core GCV protocol — the imagery stream (`eb07`/`d807` render-layer
-model) and the TCP command frames — was reverse-engineered by **Dan
-Tauriello**; the status/config decodes came from later wet-capture analysis.
-This driver builds on that work — see
-[`docs/gcv_protocol.md`](docs/gcv_protocol.md) for the protocol reference
-and full attribution.
+ROS 2 Jazzy, `ament_python`. Branch `jazzy`.
 
-## Network & data streams
+## Supported hardware
+
+| Unit | Status | Notes |
+|------|--------|-------|
+| **GCV-20** with a **GT34UHD-TM** transducer | used in survey (2026) | 16-bit samples; SideVü (port/starboard) ~1120 kHz, ClearVü (down) ~820 kHz. The beamwidths the driver publishes are the GT34UHD-TM's (see [Sensor constants](#sensor-constants)); with another transducer, check them |
+| **GCV-10** | decode validated on survey and bench captures | 8-bit samples; TVG/interference commands exist but are not exposed; beamwidths not populated (spec unconfirmed) |
+
+`device: auto` (the default) tells the two generations apart from the imagery
+stream itself. Both need a Garmin chartplotter on the same Marine Network (see
+[the chartplotter requirement](#network-and-the-chartplotter-requirement)).
+
+## Install
+
+Needs ROS 2 Jazzy with `rosdep` and `vcstool`. One source dependency,
+[`marine_control`](https://github.com/rolker/marine_control), is not a binary
+package; [`garmin_sidescan.repos`](garmin_sidescan.repos) fetches it.
+
+```bash
+mkdir -p ~/garmin_ws/src && cd ~/garmin_ws
+git clone -b jazzy https://github.com/rolker/garmin_sidescan.git src/garmin_sidescan
+vcs import src < src/garmin_sidescan/garmin_sidescan.repos
+rosdep install --from-paths src --ignore-src -y
+colcon build --packages-up-to garmin_sidescan
+source install/setup.bash
+```
+
+## Quick start: the example launch
+
+```bash
+ros2 launch garmin_sidescan example.launch.py \
+    gcv_ip:=<GCV IP> iface_ip:=<host Marine-Network IP>
+```
+
+[`launch/example.launch.py`](launch/example.launch.py) runs the driver with its
+default `frame_id` (`garmin_sidescan`), `robot_state_publisher` on
+[`urdf/example.urdf.xacro`](urdf/example.urdf.xacro) (a bare `base_link` with
+the sensor frames 0.5 m forward and 0.3 m down), and a static identity
+`earth` → `base_link` that stands in for navigation. Transmit stays **off**
+until you turn it on:
+
+```bash
+# transmit on (transducer in the water; see Transmit safety)
+ros2 service call /garmin_sidescan/set_transmit \
+    std_srvs/srv/SetBool "{data: true}"
+
+# set range
+ros2 param set /garmin_sidescan range_m 12.0
+```
+
+With no GCV on the network the node still starts and the frames resolve; it
+publishes no imagery. [`launch/garmin_sidescan.launch.py`](launch/garmin_sidescan.launch.py)
+is the driver alone (no frames), for a vehicle that brings its own description;
+override `gcv_ip` / `iface_ip` / `frame_id`. A vehicle normally wraps one of
+these in its own launch to set the namespace and frame prefix;
+[`unh_echoboats_project11`](https://github.com/rolker/unh_echoboats_project11)
+is a worked example of that wiring on a survey boat.
+
+## Network and the chartplotter requirement
 
 Garmin Marine Network: a flat `172.16.0.0/16` LAN; devices self-assign IPs (last
 two IP octets mirror the MAC). Every frame is `<2-byte magic> 00 00` +
@@ -82,6 +140,59 @@ GCV where another host's port worked. Gigabit driving the power-on pairs is
 the likely cause, but this has not been confirmed. To check, force the port to
 100 Mbit (`ethtool -s <if> speed 100 duplex full autoneg off`) and retry.
 
+
+## Power and mounting
+
+Power the GCV, the transducer and the chartplotter as Garmin's installation
+instructions describe. The GCV only runs while a chartplotter on the Marine
+Network asserts the power-on pairs (above), so the chartplotter must be powered
+whenever the sidescan is wanted. Mount the transducer as Garmin's instructions
+specify; the driver does not need to know where it is, because mounting lives
+in TF (next section). A mounting drawing is to come.
+
+## Sensor frames (TF)
+
+Each channel publishes its own `frame_id`: `<frame_id>_port`,
+`<frame_id>_starboard` and `<frame_id>_down` for the imagery (range along +Z)
+and `<frame_id>_nadir` for `nadir_depth` (beam along +X, the
+`sensor_msgs/Range` convention). [`urdf/garmin_sidescan.xacro`](urdf/garmin_sidescan.xacro)
+provides these frames:
+
+```xml
+<xacro:include filename="$(find garmin_sidescan)/urdf/garmin_sidescan.xacro"/>
+<xacro:garmin_sidescan parent="base_link" x="0.5" y="0" z="-0.3"/>
+```
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `parent` | (required) | full name of the parent link; the prefix is not added |
+| `name` | `garmin_sidescan` | sensor name; matches the driver's default `frame_id` |
+| `prefix` | `''` | prepended to every link and joint, e.g. `boat1/` with `frame_id:=boat1/garmin_sidescan` |
+| `x`, `y`, `z` | `0` | mount position in the parent frame (m) |
+| `grazing_deg` | `35.0` | side-beam depression below horizontal, measured from field data on a GCV-20 |
+
+The mount frame is aligned with the parent (X forward, Y port, Z up); the side
+beams are rolled so their +Z points `grazing_deg` below horizontal, and the
+down-look and nadir frames point straight down. Mounting, including a
+non-traditional install, lives entirely in TF, never in the driver.
+`test/test_xacro.py` checks the frame names and the beam axes.
+
+## Navigation the rest of the chain needs
+
+The driver itself needs no navigation. Anything that places the imagery on the
+earth (mosaicking, georeferenced export, a georeferenced waterfall) needs the
+vehicle's pose as TF from `earth` to `base_link`, published by your navigation
+stack (GNSS/INS). The example launch's
+static identity transform is only a stand-in so the TF tree is complete.
+
+## Timestamps and time sync
+
+The imagery stream carries no usable per-ping clock, so each scan line is
+stamped with the ROS receive time of its first packet. On an NTP-synced host
+this is accurate to a few ms; note it is receive (not transmit) time. Run
+chrony or NTP on the host, synced to the same source as your navigation, so the
+sonar stamps and the vehicle pose share one clock.
+
 ## Topics
 
 Published (relative to the node namespace):
@@ -91,33 +202,31 @@ Published (relative to the node namespace):
 | `sonar_image_port` | `marine_acoustic_msgs/RawSonarImage` | side-scan port, single beam; `DTYPE_UINT16` (GCV-20, little-endian) / `DTYPE_UINT8` (GCV-10). `rx_angles`/`tx_angles` = `0` (a fixed beam has no steering); side/orientation is carried by the per-channel `frame_id` + TF. `sample_rate` is derived from the ping's **own sub-header display range (v2)** — per channel, tracks hardware auto-range — so a consumer recovers `range = sound_speed·bins/(2·sample_rate)`; falls back to the commanded range, then `sample_rate_hz` (see `decode.derive_sample_rate`) |
 | `sonar_image_starboard` | `marine_acoustic_msgs/RawSonarImage` | side-scan starboard |
 | `sonar_image_down` | `marine_acoustic_msgs/RawSonarImage` | down-look (water-column) beam; its v2 is the water-column range (≠ the side-scan swath) |
-| `nadir_depth` | `sensor_msgs/Range` | per-ping bottom range from the down-look sub-header **v1** (M3-validated to ~1%); beam axis = `+X` of the dedicated `<frame_id>_nadir` frame (point it down in the URDF). Uncorrected for draft/tide/offsets |
-| `water_temperature` | `sensor_msgs/Temperature` | transducer-surface water temperature from the `d807` telemetry marker (~0.7 Hz, deduplicated); validated against an AML CTD cast + the boat's SVS (#37). Analyst note: present in BizzyBoat deployment bags only from **2026-06-15** onward |
-| `debug/raw` | `std_msgs/UInt8MultiArray` | raw UDP payloads — only when `debug_raw:=true`, for offline re-decode |
+| `nadir_depth` | `sensor_msgs/Range` | per-ping bottom range from the down-look sub-header **v1** (M3-validated to ~1%); beam axis = `+X` of the dedicated `<frame_id>_nadir` frame (the xacro points it down). Uncorrected for draft/tide/offsets |
+| `water_temperature` | `sensor_msgs/Temperature` | transducer-surface water temperature from the `d807` telemetry marker (~0.7 Hz, deduplicated); validated against a CTD cast and a sound-velocity sensor (#37). Bags recorded with driver versions before **2026-06-15** do not carry it |
+| `debug/raw` | `std_msgs/UInt8MultiArray` | raw imagery UDP payloads — only when `debug_raw:=true`, for offline re-decode |
+| `debug/raw_status` / `debug/raw_config` | `std_msgs/UInt8MultiArray` | raw status (`:50050`) and config (`:51000`) payloads — only when `debug_raw:=true` |
 | `transmitting` | `std_msgs/Bool` | latched transmit state |
 | `status` | `std_msgs/String` | latched one-line status |
-| `control/state` | `marine_control_interfaces/ControlSet` | operator-control set (range + transmit), published by the marine_control `ControlServer` on a 1 Hz heartbeat (RELIABLE + VOLATILE for the udp_bridge); rendered by `rqt_marine_control` |
+| `control/state` | `marine_control_interfaces/ControlSet` | operator-control set (range + transmit), published by the marine_control `ControlServer` on a 1 Hz heartbeat (RELIABLE + VOLATILE); rendered by `rqt_marine_control` |
+| `/diagnostics` | `diagnostic_msgs/DiagnosticArray` | driver health, including the `garmin_sidescan: transmit` check |
 
 Subscribed:
-- the sound-speed topic (default `sound_speed`, `marine_interfaces/SoundSpeed`;
-  a platform launch sets the absolute path).
 - `control/change` (`marine_control_interfaces/ControlValue`) — operator control
   changes applied by the marine_control `ControlServer`: it sets the bound
   `range_m` / `transmit` parameter (the node's own on-set validation runs), then
   echoes `control/state`.
 
-Each channel publishes its own `frame_id` (`<frame_id>_port` / `_starboard` /
-`_down`); the URDF/TF tree orients each transducer (side and downward tilt), so
-mounting — including a non-traditional install — lives entirely in TF, never in
-the driver. A proper sidescan rviz view (slant-range correction, water-column
-skip, draping over terrain or a nadir-depth plane) is a separate effort.
-
 Service: `set_transmit` (`std_srvs/SetBool`) — turn transmit on/off.
+
+A proper sidescan rviz view (slant-range correction, water-column skip, draping
+over terrain or a nadir-depth plane) is a separate effort.
 
 ## Operator controls (marine_control)
 
-Range and transmit are exposed through the `marine_control` device-control
-library (ADR-0003): the node declares them as parameters with descriptors and
+Range and transmit are exposed through the
+[`marine_control`](https://github.com/rolker/marine_control) device-control
+library: the node declares them as parameters with descriptors and
 binds them to a `ControlServer`, which publishes a `ControlSet` on
 `control/state` and applies inbound `ControlValue` changes on `control/change`.
 `rqt_marine_control` renders the panel; the udp_bridge carries it to the operator
@@ -174,9 +283,6 @@ are sourced separately:
   unknown). This replaces the earlier behaviour where frequency was left at
   `0.0` unless a param was set — the table avoids forcing operators to know the
   band while still letting them override per transducer.
-- **Timestamp**: the stream carries no usable per-ping clock, so each scan line
-  is stamped with the ROS receive time of its first packet. On an NTP-synced
-  host this is accurate to a few ms; note it is receive (not transmit) time.
 
 ### Sensor constants
 
@@ -264,26 +370,6 @@ correction must match this parameter, or it double-corrects the range.
 | `device` | `auto` | `auto` detects GCV-10 vs GCV-20 structurally from the render-layer count (picks the echo extractor); `gcv20`/`gcv10` force it |
 | `debug_raw` | `false` | publish raw UDP payloads on `debug/raw` for offline re-decode; settable at runtime |
 
-## Run
-
-`garmin_sidescan.launch.py` is a **generic example**: no namespace, neutral
-defaults. Override `gcv_ip` / `iface_ip` / `frame_id` for your host. A platform
-is expected to ship its own wrapper that sets the namespace, frame prefix, and
-the absolute sound-speed topic (the same split `sound_speed_bridge` uses:
-`aml_svs.launch.py` here vs. the boat's `sound_speed_launch.py`); topic paths
-below assume the bare example (node at `/garmin_sidescan`).
-
-```bash
-ros2 launch garmin_sidescan garmin_sidescan.launch.py \
-    gcv_ip:=<GCV IP> iface_ip:=<host Marine-Network IP>
-
-# transmit control
-ros2 service call /garmin_sidescan/set_transmit \
-    std_srvs/srv/SetBool "{data: true}"
-
-# set range
-ros2 param set /garmin_sidescan range_m 12.0
-```
 
 ## Status / follow-ups
 
@@ -291,3 +377,41 @@ ros2 param set /garmin_sidescan range_m 12.0
   real bottom** (channel map {0,1,2}).
 - Follow-ups (separate issues): slant-range correction, geo-referencing /
   mosaicking against nav; pure chartplotter-free operation (keepalive + wake).
+
+## Related tools
+
+These work with the driver and live in their own repositories:
+
+- **Live waterfall and control panel**:
+  [`rqt_operator_tools`](https://github.com/rolker/rqt_operator_tools)
+  (`rqt_sonar_waterfall`, `rqt_marine_control`). They need further source
+  repositories; `garmin_sidescan.repos` lists them commented out.
+- **Operator-control library**: [`marine_control`](https://github.com/rolker/marine_control).
+- **Bag to XTF export**: `bag_to_xtf` in the `bag_analysis` package of
+  [`marine_tools`](https://github.com/rolker/marine_tools).
+- **Worked example on a vehicle** (launch wrapper, URDF mount, network notes):
+  [`unh_echoboats_project11`](https://github.com/rolker/unh_echoboats_project11).
+
+## Protocol provenance and attribution
+
+The core GCV protocol — the imagery stream (`eb07`/`d807` render-layer model)
+and the TCP command frames (transmit/range/TVG/interference) — was
+reverse-engineered by **Dan Tauriello** and validated live on both the GCV-10
+and GCV-20. `decode.py` and `commands.py` implement his findings with unit
+tests. The status and config decodes, the range-scale geometry and the
+temperature field came from later wet-capture analysis, checked against a
+multibeam and a CTD cast. [`docs/gcv_protocol.md`](docs/gcv_protocol.md) is
+the protocol reference: every claim there is grounded in a capture or in the
+driver source, with the captures listed. Garmin documents are cited only for
+cabling and the isolation coupler.
+
+## History
+
+This package was developed in [`rolker/marine_tools`](https://github.com/rolker/marine_tools)
+and moved here with its history. Issue and PR numbers in the code, the docs and
+the commit history from before the move (such as `#37`) refer to
+`rolker/marine_tools`.
+
+## License
+
+BSD-3-Clause; see [LICENSE](LICENSE).
