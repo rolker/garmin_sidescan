@@ -169,7 +169,7 @@ instructions describe. The GCV only runs while a chartplotter on the Marine
 Network asserts the power-on pairs (above), so the chartplotter must be powered
 whenever the sidescan is wanted. Mount the transducer as Garmin's instructions
 specify; the driver does not need to know where it is, because mounting lives
-in TF (next section). A mounting drawing is to come.
+in TF (next section).
 
 ## Sensor frames (TF)
 
@@ -253,8 +253,8 @@ Range and transmit are exposed through the
 library: the node declares them as parameters with descriptors and
 binds them to a `ControlServer`, which publishes a `ControlSet` on
 `control/state` and applies inbound `ControlValue` changes on `control/change`.
-`rqt_marine_control` renders the panel; the udp_bridge carries it to the operator
-station. Changing a control at runtime is just a parameter set, so
+`rqt_marine_control` renders the panel; a topic bridge can carry it to a remote
+operator station. Changing a control at runtime is just a parameter set, so
 `ros2 param set` reaches the same controls as the panel. At launch only
 `range_m` takes an override (sent once at startup when above 0); transmit at
 startup comes from `transmit_on_startup`, and a launch override of `transmit` is
@@ -397,10 +397,14 @@ correction must match this parameter, or it double-corrects the range.
 
 ## Status / follow-ups
 
-- Decode validated on GCV-10 real data; pending **live GCV-20 validation over a
-  real bottom** (channel map {0,1,2}).
-- Follow-ups (separate issues): slant-range correction, geo-referencing /
-  mosaicking against nav; pure chartplotter-free operation (keepalive + wake).
+- Decode validated on GCV-10 survey and bench captures and on GCV-20 wet
+  captures (channel map {0,1,2}); on the GCV-20 the bottom range and the range
+  scale were checked against a multibeam (`docs/gcv_protocol.md` §5).
+- Not done: slant-range correction, georeferencing / mosaicking against
+  navigation, and operation without a chartplotter (keepalive and wake).
+- Open issues from before the move, in rolker/marine_tools: #81 (the
+  chartplotter dependency), #32 (pinning auto-range over the command port) and
+  #23 (no command to enable the side-scan beams on the GCV-20).
 
 ## Related tools
 
