@@ -511,10 +511,10 @@ A port-mirror or inline tap is required to capture those (§6, #32-B).
 Decodes that needed a depth/bathymetry reference were checked against the M3
 multibeam in the same sonar bag (same gabby clock). M3 bottom depth per ping =
 median over beams of `twtt/2 · sound_speed · cos(rx_angle)` (sound_speed ≈ 1498
-m/s from `ping_info`). Boat position is in `/bizzy/odom` — used to locate the
-two Cod Rock crossings vs the dock return. The M3 confirms the sub-header v1
-bottom range and v2 scaling (§4.1) and disproved the `0xe4`-as-depth reading
-(§4.4).
+m/s from `ping_info`). Boat position comes from the vehicle's odometry topic
+in the same bag, used to locate the two Cod Rock crossings vs the dock return.
+The M3 confirms the sub-header v1 bottom range and v2 scaling (§4.1) and
+disproved the `0xe4`-as-depth reading (§4.4).
 
 ---
 

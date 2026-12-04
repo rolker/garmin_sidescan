@@ -111,5 +111,6 @@ nssm remove  GarminProxy confirm  # uninstall
 ```
 
 > The proxy's default parameters (`-GcvIp 172.16.3.0`, `-ListenIp 192.168.20.8`,
-> relay to `192.168.20.5`) are the BizzyBoat/mercat→gabby wiring; change them for
-> a different install.
+> relay to `192.168.20.5`) are the wiring of the install the proxy was written
+> for (a Windows survey PC relaying to the ROS host); change them for a
+> different install.
