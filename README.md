@@ -29,11 +29,23 @@ stream itself. Both need a Garmin chartplotter on the same Marine Network (see
 
 ## Install
 
-Needs ROS 2 Jazzy with `rosdep` and `vcstool`. One source dependency,
+Needs ROS 2 Jazzy (Ubuntu 24.04). One source dependency,
 [`marine_control`](https://github.com/rolker/marine_control), is not a binary
 package; [`garmin_sidescan.repos`](garmin_sidescan.repos) fetches it.
 
+On a machine new to ROS development, first install the tools (`colcon`,
+`rosdep`, `vcstool`) and set up rosdep once:
+
 ```bash
+sudo apt install ros-dev-tools
+sudo rosdep init        # once per machine; skip if already done
+rosdep update
+```
+
+Then, in a shell with Jazzy sourced:
+
+```bash
+source /opt/ros/jazzy/setup.bash
 mkdir -p ~/garmin_ws/src && cd ~/garmin_ws
 git clone -b jazzy https://github.com/rolker/garmin_sidescan.git src/garmin_sidescan
 vcs import src < src/garmin_sidescan/garmin_sidescan.repos
