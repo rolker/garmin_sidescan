@@ -50,7 +50,7 @@ jobs:
         working-directory: ../ws
         run: >
           DEBIAN_FRONTEND=noninteractive
-          rosdep install --from-paths src --ignore-src -r -y
+          rosdep install --from-paths src --ignore-src -y
 
       - name: Build
         working-directory: ../ws
