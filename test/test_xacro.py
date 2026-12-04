@@ -5,8 +5,8 @@ The driver publishes imagery on ``<frame_id>_port`` / ``_starboard`` /
 ``_down`` (range axis +Z) and ``nadir_depth`` on ``<frame_id>_nadir`` (beam
 axis +X). This renders ``urdf/example.urdf.xacro`` and checks that those
 frames exist, that the macro's default name matches the driver's default
-``frame_id``, and that each beam axis points where the xacro's comments say
-it does.
+``frame_id``, that every joint is fixed with the example mount offset, and
+that each beam axis points where the xacro's comments say it does.
 """
 import math
 from pathlib import Path
@@ -27,12 +27,20 @@ def _render(**mappings):
 
 
 def _joints(robot):
-    """Map child link -> (parent link, rpy) for every fixed joint."""
+    """Map child link -> (parent link, rpy) for every joint."""
+    return {child: (parent, rpy)
+            for child, (parent, _, _, rpy) in _joint_details(robot).items()}
+
+
+def _joint_details(robot):
+    """Map child link -> (parent link, joint type, xyz, rpy) for every joint."""
     out = {}
     for j in robot.iter('joint'):
         origin = j.find('origin')
+        xyz = [float(v) for v in origin.get('xyz', '0 0 0').split()]
         rpy = [float(v) for v in origin.get('rpy', '0 0 0').split()]
-        out[j.find('child').get('link')] = (j.find('parent').get('link'), rpy)
+        out[j.find('child').get('link')] = (
+            j.find('parent').get('link'), j.get('type'), xyz, rpy)
     return out
 
 
@@ -86,7 +94,22 @@ def test_prefix_applies_to_every_link():
 
 
 def _close(a, b, tol=1e-3):
-    return all(abs(x - y) < tol for x, y in zip(a, b))
+    return len(a) == len(b) and all(abs(x - y) < tol for x, y in zip(a, b))
+
+
+def test_close_rejects_length_mismatch():
+    assert not _close([], [0, 0, -1])
+    assert not _close([0, 0], [0, 0, -1])
+
+
+def test_joints_fixed_with_example_mount_offset():
+    """Every joint is fixed; only the mount joint carries the example offset."""
+    joints = _joint_details(_render())
+    assert set(joints) == {'garmin_sidescan' + s for s in SUFFIXES}
+    for child, (_, jtype, xyz, _) in joints.items():
+        assert jtype == 'fixed', f'{child}: joint type {jtype}'
+        expected = [0.5, 0.0, -0.3] if child == 'garmin_sidescan' else [0, 0, 0]
+        assert _close(xyz, expected), f'{child}: xyz {xyz}'
 
 
 @pytest.mark.parametrize('grazing', [35.0, 20.0])
