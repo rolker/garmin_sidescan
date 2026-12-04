@@ -20,7 +20,7 @@ setup(
     maintainer='Roland Arsenault',
     maintainer_email='roland@ccom.unh.edu',
     description=('ROS 2 driver for the Garmin GCV-10/20 sidescan sonar: '
-                 'imagery decode, transmit control, sound-speed safety.'),
+                 'imagery decode, transmit and range control.'),
     license='BSD-3-Clause',
     tests_require=['pytest'],
     entry_points={
