@@ -13,7 +13,7 @@ findings and unit-test them, so this document summarizes and cross-links them
 rather than restating byte layouts that live in code. The status/config
 decodes and the structural analysis here come from the wet captures below.
 
-**Captures** (gabby, `debug_raw:=true` bags unless noted):
+**Captures** (recorded on the ROS host, `debug_raw:=true` bags unless noted):
 
 | Capture | Contents | Used for |
 |---|---|---|
@@ -509,7 +509,7 @@ A port-mirror or inline tap is required to capture those (§6, #32-B).
 ## 5. Ground-truth method (M3 multibeam)
 
 Decodes that needed a depth/bathymetry reference were checked against the M3
-multibeam in the same sonar bag (same gabby clock). M3 bottom depth per ping =
+multibeam in the same sonar bag (same ROS-host clock). M3 bottom depth per ping =
 median over beams of `twtt/2 · sound_speed · cos(rx_angle)` (sound_speed ≈ 1498
 m/s from `ping_info`). Boat position comes from the vehicle's odometry topic
 in the same bag, used to locate the two Cod Rock crossings vs the dock return.
