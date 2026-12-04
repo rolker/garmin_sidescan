@@ -4,13 +4,14 @@
 
 .DESCRIPTION
     Bridges a Garmin GCV sidescan sonar (on the Garmin "Marine Network",
-    172.16.0.0/16) to a ROS host (e.g. gabby) whose NIC will not link the
-    Garmin PHY directly. Run this on a Windows host (mercat) that DOES link the
-    Garmin (here: NIC "Ethernet 2", 172.16.55.235/16), with a second NIC on the
-    same LAN as the ROS host (here: "BRIDGE", 192.168.20.8/24, gabby = .5).
+    172.16.0.0/16) to a ROS host whose NIC will not link the Garmin PHY
+    directly. Run this on a Windows proxy host that DOES link the Garmin (one
+    NIC on the Marine Network, -GarminIfaceIp), with a second NIC on the same
+    LAN as the ROS host (-ListenIp); -RelayTo names the ROS host. These three
+    addresses depend on the install and have no defaults.
 
     It relays the channels the garmin_sidescan driver uses, exactly as the
-    driver expects to see them, so the *unmodified* driver runs on gabby:
+    driver expects to see them, so the *unmodified* driver runs on the ROS host:
 
       * Imagery  : GCV UDP multicast 239.254.2.1:50220 (received on the Marine
                    Network NIC) -> forwarded as UNICAST UDP to the ROS host on
@@ -18,12 +19,12 @@
                    datagrams' source address is -ListenIp; set the driver's
                    gcv_ip to -ListenIp and its filter_src check passes.
 
-      * Status   : GCV 8e03 multicast 239.254.2.2:50050 (transmit flag + nadir
-                   depth) -> relayed the same way, filtered to the GCV's source.
+      * Status   : GCV 8e03 multicast 239.254.2.2:50050 (transmit flag; no
+                   depth or range) -> relayed the same way, filtered to the GCV's source.
                    Disable with -NoStatus.
 
-      * Config   : chartplotter CDP multicast 239.254.2.11:51000 (carries the
-                   active range under auto-range) -> relayed from EVERY source on
+      * Config   : chartplotter CDP multicast 239.254.2.11:51000 (named
+                   key/value settings; no range field) -> relayed from EVERY source on
                    the group (it originates at the chartplotter, not the GCV).
                    Capture-only; the driver does not parse it. Disable -NoConfig.
 
@@ -33,9 +34,8 @@
                    time. Bidirectional, though the GCV does not reply.
 
     Every UDP relay is one-way GCV->ROS and the TCP relay is on-demand. Nothing
-    is sent to the GCV except the driver's own control frames, so the sonar's
-    transmit safety (sound-speed watchdog) still lives entirely in the driver on
-    gabby. Status/config are relayed by default so the driver's debug_raw
+    is sent to the GCV except the driver's own control frames, so all sonar
+    transmit control stays entirely in the driver on the ROS host. Status/config are relayed by default so the driver's debug_raw
     capture records them (and status also feeds the driver's device tx flag).
 
 .PARAMETER GarminIfaceIp
@@ -50,7 +50,7 @@
     THIS value.
 
 .PARAMETER RelayTo
-    One or more ROS-host IPs to forward imagery/status/config to (default: gabby).
+    One or more ROS-host IPs to forward imagery/status/config to.
 
 .PARAMETER ReMulticast
     Also re-emit imagery as multicast on the ListenIp side (in addition to the
@@ -58,13 +58,15 @@
     the shared LAN; unicast is the robust default and needs no switch IGMP.
 
 .EXAMPLE
-    # On mercat, with the discovered defaults:
-    pwsh -File garmin_marine_network_proxy.ps1
+    # On the proxy host (addresses are placeholders for your install):
+    pwsh -File garmin_marine_network_proxy.ps1 `
+        -GarminIfaceIp <proxy Marine-Network IP> `
+        -ListenIp <proxy LAN IP> -RelayTo <ROS-host LAN IP>
 
 .EXAMPLE
-    # On gabby, run the stock driver pointed at the proxy:
+    # On the ROS host, run the stock driver pointed at the proxy:
     ros2 launch garmin_sidescan garmin_sidescan.launch.py `
-        gcv_ip:=192.168.20.8 iface_ip:=192.168.20.5
+        gcv_ip:=<proxy LAN IP> iface_ip:=<ROS-host LAN IP>
 
 .NOTES
     Stdlib/.NET only - no Python, no modules. PowerShell 5.1 or 7+.
@@ -72,18 +74,21 @@
 #>
 [CmdletBinding()]
 param(
-    [string]   $GarminIfaceIp = '172.16.55.235',  # mercat NIC on the Marine Network
+    [Parameter(Mandatory = $true)]
+    [string]   $GarminIfaceIp,                     # proxy NIC on the Marine Network
     [string]   $GcvIp         = '172.16.3.0',      # GCV-20 sidescan
     [int]      $ControlPort   = 50227,
     [string]   $McastGroup    = '239.254.2.1',
     [int]      $ImageryPort   = 50220,
-    [string]   $ListenIp      = '192.168.20.8',    # mercat NIC facing gabby
-    [string[]] $RelayTo       = @('192.168.20.5'), # gabby (ROS host)
+    [Parameter(Mandatory = $true)]
+    [string]   $ListenIp,                          # proxy NIC facing the ROS host
+    [Parameter(Mandatory = $true)]
+    [string[]] $RelayTo,                           # ROS host(s)
     [switch]   $ReMulticast,
-    [string]   $StatusGroup   = '239.254.2.2',     # GCV 8e03 status (tx + depth)
+    [string]   $StatusGroup   = '239.254.2.2',     # GCV 8e03 status (tx flag)
     [int]      $StatusPort    = 50050,
     [switch]   $NoStatus,
-    [string]   $ConfigGroup   = '239.254.2.11',    # chartplotter CDP config (range)
+    [string]   $ConfigGroup   = '239.254.2.11',    # chartplotter CDP config
     [int]      $ConfigPort    = 51000,
     [switch]   $NoConfig
 )
@@ -105,7 +110,7 @@ if (-not $NoConfig) {
     Log "  config  : mcast ${ConfigGroup}:${ConfigPort}  ->  unicast ${ConfigPort} to $($RelayTo -join ', ')"
 }
 Log "  control : tcp ${ListenIp}:${ControlPort}  ->  ${GcvIp}:${ControlPort}"
-Log "  drive gabby with:  gcv_ip:=${ListenIp}  iface_ip:=<gabby LAN IP>"
+Log "  drive the ROS host with:  gcv_ip:=${ListenIp}  iface_ip:=<ROS-host LAN IP>"
 Log "  Ctrl+C to stop."
 
 # --- generic UDP relay (status/config): mcast <group>:<port> -> unicast -------

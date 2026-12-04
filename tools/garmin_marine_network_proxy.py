@@ -3,13 +3,14 @@
 Garmin Marine Network proxy / relay.
 
 Bridges a Garmin GCV sidescan sonar (on the Garmin "Marine Network",
-172.16.0.0/16) to a ROS host (e.g. gabby) whose NIC will not link the Garmin
-PHY directly. Run this on a host that DOES link the Garmin (here: mercat's
-"Ethernet 2", 172.16.55.235/16) and also has a NIC on the ROS host's LAN
-(here: "BRIDGE", 192.168.20.8/24, gabby = 192.168.20.5).
+172.16.0.0/16) to a ROS host whose NIC will not link the Garmin PHY directly.
+Run this on a proxy host that DOES link the Garmin (one NIC on the Marine
+Network, ``--garmin-iface-ip``) and also has a NIC on the ROS host's LAN
+(``--listen-ip``); ``--relay-to`` names the ROS host. These three addresses
+depend on the install and have no defaults.
 
 It relays the channels the ``garmin_sidescan`` driver uses, exactly as the
-driver expects them, so the *unmodified* driver runs on gabby:
+driver expects them, so the *unmodified* driver runs on the ROS host:
 
 * **Imagery** - GCV UDP multicast ``239.254.2.1:50220`` (received on the Marine
   Network NIC) is forwarded as **unicast** UDP to the ROS host on the same port.
@@ -18,14 +19,14 @@ driver expects them, so the *unmodified* driver runs on gabby:
   its ``filter_src`` check passes. (``--re-multicast`` additionally re-emits the
   group on the ROS-host LAN, for hosts that genuinely join it there.)
 
-* **Status** - GCV ``8e03`` multicast ``239.254.2.2:50050`` (transmit flag +
-  nadir depth) is relayed the same way, filtered to the GCV's own source.
+* **Status** - GCV ``8e03`` multicast ``239.254.2.2:50050`` (transmit flag;
+  no depth or range) is relayed the same way, filtered to the GCV's own source.
   Disable with ``--no-status``.
 
-* **Config** - chartplotter CDP multicast ``239.254.2.11:51000`` (carries the
-  active range under auto-range) is relayed from *every* source on the group --
-  it originates at the chartplotter, not the GCV. Capture-only; the driver does
-  not parse it. Disable with ``--no-config``.
+* **Config** - chartplotter CDP multicast ``239.254.2.11:51000`` (named
+  key/value settings; no range field) is relayed from *every* source on the
+  group -- it originates at the chartplotter, not the GCV. Capture-only; the
+  driver does not parse it. Disable with ``--no-config``.
 
 * **Control** - TCP ``<listen-ip>:50227`` from the driver is forwarded to the
   GCV at ``<gcv-ip>:50227``. The driver opens one short connection per command
@@ -33,14 +34,19 @@ driver expects them, so the *unmodified* driver runs on gabby:
 
 Every UDP relay is one-way GCV->ROS and nothing reaches the GCV except the
 driver's own control frames, so all sonar transmit control stays entirely in
-the driver on gabby. The status/config streams are
-relayed by default so the driver's ``debug_raw`` capture records them; relaying
-status also feeds the driver's (otherwise-starved) device transmit-flag path.
+the driver on the ROS host. The status/config streams are relayed by default
+so the driver's ``debug_raw`` capture records them; relaying status also feeds
+the driver's (otherwise-starved) device transmit-flag path.
 
-On gabby, run the stock driver pointed at the proxy::
+Example, on the proxy host::
+
+    garmin_marine_network_proxy.py --garmin-iface-ip <proxy Marine-Network IP> \
+        --listen-ip <proxy LAN IP> --relay-to <ROS-host LAN IP>
+
+and on the ROS host, run the stock driver pointed at the proxy::
 
     ros2 launch garmin_sidescan garmin_sidescan.launch.py \
-        gcv_ip:=192.168.20.8 iface_ip:=192.168.20.5
+        gcv_ip:=<proxy LAN IP> iface_ip:=<ROS-host LAN IP>
 
 Stdlib only - no third-party packages. Companion to the garmin_sidescan ROS 2
 driver (see ../README.md).
@@ -210,31 +216,31 @@ def main():
         description='Garmin Marine Network proxy: relay GCV imagery + status + '
                     'config + control to a ROS host that cannot link the Garmin NIC.',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    parser.add_argument('--garmin-iface-ip', default='172.16.55.235',
+    parser.add_argument('--garmin-iface-ip', required=True,
                         help='local NIC IP on the Garmin Marine Network')
     parser.add_argument('--gcv-ip', default='172.16.3.0',
                         help='the GCV sidescan IP (control target / mcast source)')
     parser.add_argument('--control-port', type=int, default=50227)
     parser.add_argument('--mcast-group', default='239.254.2.1')
     parser.add_argument('--imagery-port', type=int, default=50220)
-    parser.add_argument('--listen-ip', default='192.168.20.8',
+    parser.add_argument('--listen-ip', required=True,
                         help='local NIC IP facing the ROS host; set the driver '
                              'gcv_ip to this')
-    parser.add_argument('--relay-to', nargs='+', default=['192.168.20.5'],
+    parser.add_argument('--relay-to', nargs='+', required=True,
                         help='ROS host IP(s) to forward imagery/status/config to')
     parser.add_argument('--re-multicast', action='store_true',
                         help='also re-emit imagery as multicast on the ROS-host LAN')
     # Status + config streams: relayed by default so the driver's debug_raw
-    # capture sees them (they carry the device transmit flag / depth and the
-    # chartplotter's CDP range config). Disable per-stream if a capture-only or
+    # capture sees them (the device transmit flag and the chartplotter's CDP
+    # settings). Disable per-stream if a capture-only or
     # control-untouched run is wanted.
     parser.add_argument('--status-group', default='239.254.2.2',
-                        help='GCV 8e03 status multicast group (tx flag + depth)')
+                        help='GCV 8e03 status multicast group (tx flag)')
     parser.add_argument('--status-port', type=int, default=50050)
     parser.add_argument('--no-status', action='store_true',
                         help='do not relay the :50050 status stream')
     parser.add_argument('--config-group', default='239.254.2.11',
-                        help='chartplotter CDP config multicast group (range)')
+                        help='chartplotter CDP config multicast group')
     parser.add_argument('--config-port', type=int, default=51000)
     parser.add_argument('--no-config', action='store_true',
                         help='do not relay the :51000 config stream')
@@ -253,7 +259,8 @@ def main():
             f'unicast {args.config_port} to {", ".join(args.relay_to)}')
     log(f'  control : tcp {args.listen_ip}:{args.control_port}  ->  '
         f'{args.gcv_ip}:{args.control_port}')
-    log(f'  drive gabby with:  gcv_ip:={args.listen_ip}  iface_ip:=<gabby LAN IP>')
+    log(f'  drive the ROS host with:  gcv_ip:={args.listen_ip}  '
+        'iface_ip:=<ROS-host LAN IP>')
     log('  Ctrl+C to stop.')
 
     stop = threading.Event()

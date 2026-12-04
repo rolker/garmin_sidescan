@@ -66,8 +66,8 @@ ros2 topic echo --qos-reliability best_effort /garmin_sidescan/nadir_depth
 The Garmin GCV sidescan sits on the Garmin **Marine Network** (172.16.0.0/16). A
 ROS host whose NIC won't link the Garmin PHY can't reach it directly, so run the
 proxy on a host that *is* on the Marine Network and also on the ROS host's LAN
-(e.g. mercat), and the unmodified `garmin_sidescan` driver runs on the ROS host
-(e.g. gabby).
+(the proxy host), and the unmodified `garmin_sidescan` driver runs on the ROS
+host.
 
 ```
 GCV ──Marine Network (172.16.x)──> proxy host ──> ROS-host LAN ──> garmin_sidescan
@@ -80,6 +80,17 @@ GCV ──Marine Network (172.16.x)──> proxy host ──> ROS-host LAN ─�
 | `garmin_marine_network_proxy.py` | The relay (stdlib Python). |
 | `garmin_marine_network_proxy.ps1` | Same relay in PowerShell, for a Windows proxy host. |
 | `install_proxy_service.ps1` | Register the `.ps1` proxy as an auto-start Windows service (NSSM). |
+
+The proxy has no defaults for the three install-specific addresses: its NIC on
+the Marine Network, its NIC on the ROS host's LAN (the listen IP) and the ROS
+host to relay to. `--gcv-ip` defaults to the driver's `gcv_ip` default
+(`172.16.3.0`, a GCV-20; set it for another unit), and the multicast groups and
+ports to the protocol values.
+
+```bash
+python3 garmin_marine_network_proxy.py --garmin-iface-ip <proxy Marine-Network IP> \
+    --listen-ip <proxy LAN IP> --relay-to <ROS-host LAN IP>
+```
 
 On the ROS host, point the driver at the proxy (its `--listen-ip` is the imagery
 source address, so set `gcv_ip` to it):
@@ -95,22 +106,17 @@ On the proxy host, from an **elevated** PowerShell:
 
 ```powershell
 winget install NSSM.NSSM          # or unzip nssm.exe from https://nssm.cc onto PATH
-powershell -ExecutionPolicy Bypass -File .\install_proxy_service.ps1
+powershell -ExecutionPolicy Bypass -File .\install_proxy_service.ps1 `
+    -ProxyArgs '-GarminIfaceIp <proxy Marine-Network IP> -ListenIp <proxy LAN IP> -RelayTo <ROS-host LAN IP>'
 ```
 
 This registers a `GarminProxy` service (auto-start at boot, restart on exit) that
-runs `garmin_marine_network_proxy.ps1` with its built-in defaults. Override the
-proxy's network parameters by editing the proxy's `param()` block or passing
-`-ProxyArgs '...'` to the installer. Logs rotate in
-`%ProgramData%\GarminProxy\logs\` (set `-LogDir`).
+runs `garmin_marine_network_proxy.ps1` with those arguments. `-ProxyArgs` is
+required, because the proxy has no defaults for the install's addresses. Logs
+rotate in `%ProgramData%\GarminProxy\logs\` (set `-LogDir`).
 
 ```powershell
 nssm status  GarminProxy          # SERVICE_RUNNING
 nssm restart GarminProxy
 nssm remove  GarminProxy confirm  # uninstall
 ```
-
-> The proxy's default parameters (`-GcvIp 172.16.3.0`, `-ListenIp 192.168.20.8`,
-> relay to `192.168.20.5`) are the wiring of the install the proxy was written
-> for (a Windows survey PC relaying to the ROS host); change them for a
-> different install.

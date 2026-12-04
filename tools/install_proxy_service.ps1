@@ -4,9 +4,9 @@
 
 .DESCRIPTION
     Registers the proxy (next to this script) as an auto-start Windows service so
-    the GCV -> ROS-host relay runs unattended and survives reboots. The proxy's
-    own defaults carry the network wiring (edit the proxy, or pass args via
-    $ProxyArgs below, if they differ from your install).
+    the GCV -> ROS-host relay runs unattended and survives reboots. The proxy
+    needs the install's addresses (-GarminIfaceIp, -ListenIp, -RelayTo); pass
+    them in -ProxyArgs.
 
     Run from an elevated (Administrator) PowerShell. Re-running reinstalls cleanly.
 
@@ -17,8 +17,13 @@
 .PARAMETER ProxyScript
     Path to garmin_marine_network_proxy.ps1 (default: the copy beside this script).
 
+.PARAMETER ProxyArgs
+    Arguments for the proxy (required): at least -GarminIfaceIp, -ListenIp and
+    -RelayTo for this install.
+
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\install_proxy_service.ps1
+    powershell -ExecutionPolicy Bypass -File .\install_proxy_service.ps1 `
+        -ProxyArgs '-GarminIfaceIp <proxy Marine-Network IP> -ListenIp <proxy LAN IP> -RelayTo <ROS-host LAN IP>'
 #>
 param(
     [string] $Nssm        = 'nssm',
@@ -43,11 +48,15 @@ if (-not (Get-Command $Nssm -ErrorAction SilentlyContinue)) {
 if (-not (Test-Path $ProxyScript)) {
     throw "Proxy script not found: $ProxyScript"
 }
+if (-not $ProxyArgs) {
+    throw 'Pass -ProxyArgs with the proxy addresses (-GarminIfaceIp, -ListenIp, -RelayTo); the proxy has no defaults for them.'
+}
 
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 # -File must come last on the powershell command line.
-$appParams = "-NoProfile -ExecutionPolicy Bypass -File `"$ProxyScript`""
-if ($ProxyArgs) { $appParams += " $ProxyArgs" }
+# -NonInteractive: a missing mandatory proxy argument fails the service start
+# instead of waiting on a prompt nobody sees.
+$appParams = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$ProxyScript`" $ProxyArgs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 # --- reinstall cleanly ------------------------------------------------------ #
