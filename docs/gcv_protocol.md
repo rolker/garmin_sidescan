@@ -225,9 +225,13 @@ field7  (tag 0x3f, L=7):  RENDER LAYER 1 — length-delimited (see below)
   Dan's survey reads a flat **20.00 m**. Per channel: side-scan = the
   across-track slant range (= commanded range when one is set); **down-look =
   the water-column depth range, always auto** (it ignored the bucket sweep,
-  holding its own 1.84 m). So **`bin_size = v2 / n_bins`** must use the
-  matching channel's v2. The driver derives the published
-  `RawSonarImage.sample_rate` from it (#35).
+  holding its own 1.84 m). So the scale must use the matching channel's v2.
+  The ping is a fixed 2048-sample grid spanning `[0, v2]`, so the sample
+  spacing is **`v2 / 2048`**, not `v2 / n_bins`: the `n_bins` delivered
+  samples are the tail of that grid, and the first `2048 − n_bins` are a
+  gated near-field zone. The driver derives the published
+  `RawSonarImage.sample_rate` from v2 and the grid and sets
+  `sample0 = 2048 − n_bins` (#35; see the README's range-scale section).
 - **v3** small (~64–100 mm), weakly depth-correlated — a candidate
   near-field/blanking or start-range term (§6). GCV-10 encodes it as a 1-byte
   varint (tag `0x29`), GCV-20 typically 2-byte (`0x2a`) — same field, just the
