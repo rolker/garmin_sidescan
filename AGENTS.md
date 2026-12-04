@@ -44,10 +44,10 @@ not optional.
   the same PR.
 - **Driver conventions** (learned the hard way): mounting/orientation
   belongs in TF/`frame_id` (`urdf/garmin_sidescan.xacro`), not parameters;
-  no vendor trademarks in names or topics; this repo ships *generic* launch
-  files, frame descriptions and node defaults — vehicle-specific wiring
-  (namespaces, prefixes, addresses, mount offsets) lives in the vehicle's
-  own repository.
+  no vendor trademarks in topic or parameter names; this repo ships
+  *generic* launch files, frame descriptions and node defaults —
+  vehicle-specific wiring (namespaces, prefixes, addresses, mount
+  offsets) lives in the vehicle's own repository.
 - **Don't invent message-field semantics**: read the `.msg` definition and
   precedent drivers before mapping protocol fields onto messages.
 - **Transmit safety**: transmit is off at startup and on shutdown; a change
