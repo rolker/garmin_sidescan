@@ -21,7 +21,7 @@ ROS 2 Jazzy, `ament_python`. Branch `jazzy`.
 | Unit | Status | Notes |
 |------|--------|-------|
 | **GCV-20** with a **GT34UHD-TM** transducer | used in survey (2026) | 16-bit samples; SideVü (port/starboard) ~1120 kHz, ClearVü (down) ~820 kHz. The beamwidths the driver publishes are the GT34UHD-TM's (see [Sensor constants](#sensor-constants)); with another transducer, check them |
-| **GCV-10** | decode validated on survey and bench captures | 8-bit samples; TVG/interference commands exist but are not exposed; beamwidths not populated (spec unconfirmed) |
+| **GCV-10** | decode validated on survey and bench captures | 8-bit side-scan samples, 16-bit down-look (water column); TVG/interference commands exist but are not exposed; beamwidths not populated (spec unconfirmed) |
 
 `device: auto` (the default) tells the two generations apart from the imagery
 stream itself. Both need a Garmin chartplotter on the same Marine Network (see
@@ -79,8 +79,14 @@ ros2 service call /garmin_sidescan/set_transmit \
 ros2 param set /garmin_sidescan range_m 12.0
 ```
 
-With no GCV on the network the node still starts and the frames resolve; it
-publishes no imagery. [`launch/garmin_sidescan.launch.py`](launch/garmin_sidescan.launch.py)
+With no GCV on the network the node still starts and the frames resolve, but
+it cannot confirm the sonar is off. Expect a WARN `GCV command send failed` for
+each startup OFF attempt, then ERROR `startup: could not assert transmit OFF
+(GCV unreachable?)`; `transmitting` reads `true`, the `status` line says
+`tx=ON`, and the `garmin_sidescan: imagery` diagnostic is ERROR (`transmitting
+but no imagery received`). That is the driver being cautious about a sonar it
+cannot reach, not a fault. No imagery is published.
+[`launch/garmin_sidescan.launch.py`](launch/garmin_sidescan.launch.py)
 is the driver alone (no frames), for a vehicle that brings its own description;
 override `gcv_ip` / `iface_ip` / `frame_id`. A vehicle normally wraps one of
 these in its own launch to set the namespace and frame prefix;
@@ -103,9 +109,9 @@ keepalive that sustains pinging.
   │  .3.196 (GCV10)     │  239.254.2.1:50220  eb07 imagery  │ • HW wake/enable    │
   │                     │                     d807 markers  │ • 1 Hz keepalive    │
   │                     │  239.254.2.2:50050  8e03 status   │   (d107 → :50220)   │
-  │                     │     (tx flag + depth)             │ • CDP config (owns  │
-  │                     │ ◄──── 239.254.2.11:51000 ───────  │   range/freq/sched, │
-  │                     │       e5/e7 08 CDP config         │   239.254.2.11:51000)│
+  │                     │     (tx flag)                     │ • CDP config (ping  │
+  │                     │ ◄──── 239.254.2.11:51000 ───────  │   schedule; no      │
+  │                     │       e5/e7 08 CDP config         │   range field)      │
   │   TCP :50227  ◄─────┼───────────────────────────────────────────┐           │
   └────────────────────┘   d2 07 ef be  command frames              │           │
                            (transmit / range / TVG …)               │           │
@@ -120,13 +126,14 @@ keepalive that sustains pinging.
 
 **Streams from the sonar (multicast, listen-only):** imagery `239.254.2.1:50220`
 (`eb07` data + `d807` markers, ~540 pkt/s, 3 channels), status
-`239.254.2.2:50050` (`8e03`: transmit flag + depth). **Config** the chartplotter
-broadcasts on `239.254.2.11:51000` (`e5/e7 08` named key/value "CDP" — owns
-range/freq/schedule). **Control to the sonar:** unicast TCP `172.16.3.0:50227`
+`239.254.2.2:50050` (`8e03`: transmit flag; it carries no depth, which comes
+from the imagery sub-header). **Config** the chartplotter broadcasts on
+`239.254.2.11:51000` (`e5/e7 08` named key/value "CDP": ping-schedule records;
+no range field, see `docs/gcv_protocol.md` §4.5). **Control to the sonar:** unicast TCP `172.16.3.0:50227`
 (`d2 07 ef be` frames — transmit/range on both generations; TVG/interference
 GCV-10 only) — the path this driver uses, sidestepping CDP. With `debug_raw` on, the driver also
 captures the `:50050` and `:51000` streams so a wet run is fully re-decodable
-offline (e.g. to pin the depth-field encoding).
+offline.
 
 ### Connecting a computer to the Marine Network
 
@@ -209,15 +216,18 @@ sonar stamps and the vehicle pose share one clock.
 
 ## Topics
 
-Published (relative to the node namespace):
+Published. All names are node-private (`~/`), so with the default node name and
+no namespace they resolve to `/garmin_sidescan/<topic>`; `/diagnostics` is
+absolute. The subscribed `control/change` and the `set_transmit` service are
+node-private too.
 
 | Topic | Type | Notes |
 |-------|------|-------|
 | `sonar_image_port` | `marine_acoustic_msgs/RawSonarImage` | side-scan port, single beam; `DTYPE_UINT16` (GCV-20, little-endian) / `DTYPE_UINT8` (GCV-10). `rx_angles`/`tx_angles` = `0` (a fixed beam has no steering); side/orientation is carried by the per-channel `frame_id` + TF. `sample_rate` is derived from the ping's **own sub-header display range (v2)** — per channel, tracks hardware auto-range — with `sample0` the gated near-field head, so a consumer recovers delivered sample `j` at `range = sound_speed·(sample0 + j)/(2·sample_rate)` (see [Range scale](#range-scale-near-field-gate-and-sound_speed)); falls back to the commanded range, then `sample_rate_hz` (see `decode.derive_sample_rate`) |
 | `sonar_image_starboard` | `marine_acoustic_msgs/RawSonarImage` | side-scan starboard |
 | `sonar_image_down` | `marine_acoustic_msgs/RawSonarImage` | down-look (water-column) beam; its v2 is the water-column range (≠ the side-scan swath) |
-| `nadir_depth` | `sensor_msgs/Range` | per-ping bottom range from the down-look sub-header **v1** (M3-validated to ~1%); beam axis = `+X` of the dedicated `<frame_id>_nadir` frame (the xacro points it down). Uncorrected for draft/tide/offsets |
-| `water_temperature` | `sensor_msgs/Temperature` | transducer-surface water temperature from the `d807` telemetry marker (~0.7 Hz, deduplicated); validated against a CTD cast and a sound-velocity sensor (#37). Bags recorded with driver versions before **2026-06-15** do not carry it |
+| `nadir_depth` | `sensor_msgs/Range` | per-ping bottom range from the down-look sub-header **v1** (validated against a multibeam to ~1%); beam axis = `+X` of the dedicated `<frame_id>_nadir` frame (the xacro points it down). Uncorrected for draft/tide/offsets |
+| `water_temperature` | `sensor_msgs/Temperature` | transducer-surface water temperature from the `d807` telemetry marker (~0.7 Hz, deduplicated); validated against a CTD cast and a sound-velocity sensor (#37). Bags recorded with a driver from before marine_tools #37 (added 2026-06-13) do not carry it |
 | `debug/raw` | `std_msgs/UInt8MultiArray` | raw imagery UDP payloads — only when `debug_raw:=true`, for offline re-decode |
 | `debug/raw_status` / `debug/raw_config` | `std_msgs/UInt8MultiArray` | raw status (`:50050`) and config (`:51000`) payloads — only when `debug_raw:=true` |
 | `transmitting` | `std_msgs/Bool` | latched transmit state |
