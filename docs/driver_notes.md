@@ -130,8 +130,10 @@ under this geometry.
 
 The scale is per channel and per ping, so it tracks the sonar's auto-range.
 The down-look's v2 is the water-column range, not the side-scan swath. When a
-ping gives no display range, the driver falls back to the commanded range,
-then to `sample_rate_hz` (see `decode.derive_sample_rate`).
+side-scan ping gives no display range, the driver falls back to the commanded
+range, then to `sample_rate_hz` (see `decode.derive_sample_rate`). The
+down-look never takes the commanded range: with no display range it gets
+`sample_rate_hz`, or no scale when that is `0`.
 
 `sound_speed` here is the **device's assumed** sound speed (parameter, default
 1500 m/s), used to build the scale and stamped into `ping_info.sound_speed`. The

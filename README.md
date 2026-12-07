@@ -275,7 +275,7 @@ Service: `set_transmit` (`std_srvs/SetBool`), turn transmit on or off.
 | `frame_id` | `garmin_sidescan` | base of the per-channel frame names (see [Sensor frames](#sensor-frames-tf)) |
 | `device` | `auto` | `auto` tells a GCV-10 from a GCV-20 from the imagery; `gcv20` or `gcv10` forces it |
 | `port_channels` / `stbd_channels` / `down_channels` | `[0]` / `[1]` / `[2]` | which sonar channels feed which topic. The defaults are the GCV-20's; our GCV-10 used port `[3]` and starboard `[1]` |
-| `range_m` | `0.0` | range in metres; `0` leaves the sonar's range as it is. Settable at runtime |
+| `range_m` | `0.0` | range in metres. `0` at startup leaves the sonar's range as it is; at runtime the value must be within `range_min_m`..`range_max_m` |
 | `range_min_m` / `range_max_m` | `1.0` / `60.0` | allowed range; a value outside it is rejected |
 | `transmit_on_startup` | `false` | start transmitting when the node starts. Only with the transducer in the water (see [Transmit safety](#transmit-safety)) |
 | `debug_raw` | `false` | publish raw packets for later decoding (see [Recording](#recording)); settable at runtime |
