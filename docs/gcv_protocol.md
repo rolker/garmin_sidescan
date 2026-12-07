@@ -231,7 +231,7 @@ field7  (tag 0x3f, L=7):  RENDER LAYER 1 — length-delimited (see below)
   samples are the tail of that grid, and the first `2048 − n_bins` are a
   gated near-field zone. The driver derives the published
   `RawSonarImage.sample_rate` from v2 and the grid and sets
-  `sample0 = 2048 − n_bins` (#35; see the README's range-scale section).
+  `sample0 = 2048 − n_bins` (#35; see [driver_notes.md](driver_notes.md#range-scale-near-field-gate-and-sound_speed)).
 - **v3** small (~64–100 mm), weakly depth-correlated — a candidate
   near-field/blanking or start-range term (§6). GCV-10 encodes it as a 1-byte
   varint (tag `0x29`), GCV-20 typically 2-byte (`0x2a`) — same field, just the
